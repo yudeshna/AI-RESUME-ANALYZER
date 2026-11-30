@@ -462,7 +462,7 @@ from email.mime.text import MIMEText
 from email.mime.multipart import MIMEMultipart
 
 SENDER_EMAIL    = "nandu19jul@gmail.com"
-SENDER_PASSWORD = "geyc nypl ctnc xexm"
+SENDER_PASSWORD = "zijc ayvd ziok vvus"
 
 def send_otp_email(to_email, otp):
     try:
