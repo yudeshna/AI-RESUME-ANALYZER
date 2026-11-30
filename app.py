@@ -12,6 +12,7 @@ from resume_parser import extract_text
 from skill_extractor import extract_skills, get_skill_categories
 from job_matcher import match_jobs
 from ai_analyzer import (
+    chat_complete,
     analyze_resume,
     generate_interview_questions,
     generate_skill_roadmap,
@@ -47,6 +48,9 @@ st.set_page_config(
 # ── Intro animation ──────────────────────────────────────
 if "intro_done" not in st.session_state:
     st.session_state.intro_done = False
+
+if st.query_params.get("s"):
+    st.session_state.intro_done = True      # already played on the previous load; don't replay
 
 if not st.session_state.intro_done:
     st.components.v1.html("""
@@ -177,6 +181,21 @@ if not st.session_state.intro_done:
   <div class="bar-bg"><div class="bar-fill"></div></div>
 </div>
 
+<script>
+  // After the logo finishes: if this browser has a saved login, jump straight to the app.
+  // (Done here, inside the intro, so the logo plays only once.)
+  setTimeout(function () {
+    try {
+      var tok = localStorage.getItem("resume_analyzer_token");
+      var url = new URL(window.parent.location.href);
+      if (tok && !url.searchParams.get("s")) {
+        url.searchParams.set("s", tok);
+        window.parent.history.replaceState({}, "", url.toString());
+        window.parent.location.reload();
+      }
+    } catch (e) {}
+  }, 4000);
+</script>
 </body>
 </html>
 """, height=600, scrolling=False)
@@ -590,7 +609,7 @@ def _make_token(identifier):
 
 # Set defaults first — only if key not already present
 _defaults = {
-    "page":          "intro",
+    "page":          "login",
     "otp_sent":      False,
     "otp_code":      "",
     "otp_email":     "",
@@ -605,22 +624,7 @@ for _k, _v in _defaults.items():
         st.session_state[_k] = _v
 
 # ── Auto-login: read token from localStorage (survives browser close) ──
-if st.session_state.user is None and st.session_state.page in ["login", "intro"]:
-    # Inject JS to read localStorage token and put it in URL param
-    st.components.v1.html("""
-    <script>
-        const tok = localStorage.getItem("resume_analyzer_token");
-        if (tok) {
-            const url = new URL(window.parent.location.href);
-            if (!url.searchParams.get("s")) {
-                url.searchParams.set("s", tok);
-                window.parent.history.replaceState({}, "", url.toString());
-                window.parent.location.reload();
-            }
-        }
-    </script>
-    """, height=0)
-
+if st.session_state.user is None and st.session_state.page == "login":
     _qt = st.query_params.get("s", "")
     if _qt:
         try:
@@ -810,8 +814,8 @@ if st.session_state.page == "profile":
                 st.markdown("**👤 What's your full name?**")
                 name_val = st.text_input("Full Name", placeholder="e.g. Priya Sharma",
                                           label_visibility="collapsed", key="pf_name")
-                go = st.form_submit_button("Continue →", use_container_width=True)
-            if go:
+                step_go = st.form_submit_button("Continue →", use_container_width=True)
+            if step_go:
                 if name_val.strip():
                     st.session_state["profile_step"] = 2
                     st.session_state["pf_name_val"]  = name_val.strip()
@@ -825,8 +829,8 @@ if st.session_state.page == "profile":
                 st.markdown(f"**Hi {st.session_state.get('pf_name_val','there')}! 🎓 What's your education?**")
                 edu_val = st.text_input("Education", placeholder="e.g. B.Tech Computer Science",
                                          label_visibility="collapsed", key="pf_edu")
-                go = st.form_submit_button("Continue →", use_container_width=True)
-            if go:
+                step_go = st.form_submit_button("Continue →", use_container_width=True)
+            if step_go:
                 if edu_val.strip():
                     st.session_state["profile_step"] = 3
                     st.session_state["pf_edu_val"]   = edu_val.strip()
@@ -840,367 +844,8 @@ if st.session_state.page == "profile":
                 st.markdown("**🎯 What's your target job role?**")
                 job_val = st.text_input("Job Role", placeholder="e.g. Data Scientist, SDE, Product Manager",
                                          label_visibility="collapsed", key="pf_job")
-                go = st.form_submit_button("Continue →", use_container_width=True)
-            if go:
-                if job_val.strip():
-                    st.session_state["profile_step"] = 4
-                    st.session_state["pf_job_val"]   = job_val.strip()
-                    st.rerun()
-                else:
-                    st.error("❌ Please enter your target role.")
-
-        # ── Field 4: Purpose + Submit ──
-        elif step == 4:
-            with st.form("form_purpose", clear_on_submit=False):
-                st.markdown("**📌 Why are you using this app?**")
-                purpose = st.selectbox("Purpose", purpose_options, label_visibility="collapsed")
-                submitted_profile = st.form_submit_button("🚀 Save & Enter App →", use_container_width=True)
-            if submitted_profile:
-                name       = st.session_state.get("pf_name_val", "")
-                education  = st.session_state.get("pf_edu_val", "")
-                job_target = st.session_state.get("pf_job_val", "")
-                if name and education and job_target:
-                    create_user(_email, name, job_target, education, purpose)
-                    st.session_state.user = {
-                        "email": _email, "name": name,
-                        "education": education, "job_target": job_target, "purpose": purpose,
-                    }
-                    # Clear step counter
-                    for k in ["profile_step","pf_name_val","pf_edu_val","pf_job_val"]:
-                        st.session_state.pop(k, None)
-                    # Save session token
-                    _tok = _make_token(_email)
-                    save_session_token(_email, _tok)
-                    st.session_state.session_token = _tok
-                    st.query_params["s"] = _tok
-                    # Write token to localStorage so it survives browser close
-                    st.components.v1.html(f"""
-                    <script>
-                        localStorage.setItem("resume_analyzer_token", "{_tok}");
-                    </script>
-                    """, height=0)
-                    st.session_state.page = "nickname" if not st.session_state.bot_nickname else "app"
-                    st.rerun()
-                else:
-                    st.error("❌ Something went wrong. Please start again.")
-                    st.session_state["profile_step"] = 1
-                    st.rerun()
-
-        # Back button (except step 1)
-        if step > 1:
-            if st.button("← Back", key=f"back_step_{step}"):
-                st.session_state["profile_step"] = step - 1
-                st.rerun()
-
-        submitted_profile = False  # prevent old submit logic from running
-
-
-    st.stop()
-
-
-# ══════════════════════════════════════════════════════════
-# PAGE: NICKNAME — What should we call our AI?
-# ══════════════════════════════════════════════════════════
-
-if st.session_state.page == "nickname":
-
-    col1, col2, col3 = st.columns([1, 1.5, 1])
-    with col2:
-        st.markdown("""
-        <div style="height:30px"></div>
-        <div style="text-align:center;font-size:3.5rem;margin-bottom:0.5rem;">🤖</div>
-        <div class="profile-title">One Last Thing!</div>
-        <div class="profile-sub">Give your AI Career Mentor a name — make it yours!</div>
-        <div style="height:10px"></div>
-        <div style="text-align:center"><span class="step-badge">Step 3 of 3 — Personalize</span></div>
-        <div style="height:20px"></div>
-        """, unsafe_allow_html=True)
-
-        st.markdown("""
-        <div style="background:rgba(0,212,255,0.05);border:1px solid rgba(0,212,255,0.15);
-                    border-radius:14px;padding:1.2rem;margin-bottom:1rem;text-align:center;">
-            <p style="color:#8892a4;font-size:0.88rem;margin:0 0 0.5rem;">
-                💡 Your AI mentor will use this name in every conversation.<br/>
-                You can change it anytime from Settings.
-            </p>
-            <p style="color:#5a6478;font-size:0.8rem;margin:0;">
-                Popular names: <b style="color:#00d4ff">Chitti</b> · <b style="color:#00d4ff">Jarvis</b> · 
-                <b style="color:#00d4ff">Nova</b> · <b style="color:#00d4ff">Aria</b> · <b style="color:#00d4ff">Max</b>
-            </p>
-        </div>
-        """, unsafe_allow_html=True)
-
-        st.markdown("---")
-        with st.form("nickname_form", clear_on_submit=False):
-            nickname = st.text_input(
-                "🤖 Name your AI mentor",
-                placeholder="e.g. Chitti, Jarvis, Nova, Aria...",
-                max_chars=20,
-                label_visibility="collapsed"
-            )
-            col_a, col_b = st.columns(2)
-            with col_a:
-                set_name = st.form_submit_button("✨ Set Name & Enter App", use_container_width=True)
-            with col_b:
-                skip_name = st.form_submit_button("⏭️ Skip (Use 'Aria')", use_container_width=True)
-
-        if set_name or skip_name:
-            final_nick = (nickname.strip() if nickname.strip() else "Aria") if set_name else "Aria"
-            st.session_state.bot_nickname = final_nick
-            _uid = st.session_state.user.get("email","") if st.session_state.user else ""
-            if _uid:
-                db.collection("users").document(_uid).update({"bot_nickname": final_nick})
-            # Save session token for app-reopen persistence
-            _tok = _make_token(_uid or "user")
-            save_session_token(_uid, _tok)
-            st.session_state.session_token = _tok
-            st.query_params["s"] = _tok
-            st.components.v1.html(f"""
-            <script>
-                localStorage.setItem("resume_analyzer_token", "{_tok}");
-            </script>
-            """, height=0)
-            st.session_state.page = "app"
-            st.rerun()
-
-    st.stop()
-
-user = st.session_state.get("user") or {}
-
-if not user:
-
-        # ── Score Comparison (if previous exists) ─────────────
-        if 'previous_score' in st.session_state:
-            prev = st.session_state['previous_score']
-            st.markdown("#### 📈 Score Improvement")
-            st.markdown('<div class="chart-desc">Comparison between your previous upload and current resume score. Green bar = improvement!</div>', unsafe_allow_html=True)
-            diff = score - prev
-            c_prev = '#ff6b6b' if prev < score else '#00ff88'
-            c_curr = '#00ff88' if score >= prev else '#ff4444'
-            fig_c = go.Figure(go.Bar(
-                x=['Previous Resume', 'Current Resume'],
-                y=[prev, score],
-                marker_color=[c_prev, c_curr],
-                text=[f"{prev}/100", f"{score}/100"],
-                textposition='outside',
-                hovertemplate='%{x}: %{y}/100<extra></extra>'
-            ))
-            fig_c.update_layout(
-                paper_bgcolor='rgba(0,0,0,0)', plot_bgcolor='rgba(0,0,0,0)',
-                font={'color': 'white', 'family': 'DM Sans'},
-                yaxis={'range': [0, 115], 'showgrid': False},
-                height=280, margin=dict(t=30, b=10, l=10, r=10)
-            )
-            st.plotly_chart(fig_c, use_container_width=True)
-            diff_color = "#00ff88" if diff > 0 else "#ff4444" if diff < 0 else "#ffbb00"
-            diff_msg   = f"📈 +{diff} points improvement!" if diff > 0 else f"📉 {diff} points — try the Resume Improver tab!" if diff < 0 else "➡️ Same score as before."
-            st.markdown(f'<div class="ai-summary-box" style="border-color:{diff_color}40;color:{diff_color};font-weight:600;">{diff_msg}</div>', unsafe_allow_html=True)
-
-# ══════════════════════════════════════════════════════════
-# TAB 3 — Smart Job Match
-# ══════════════════════════════════════════════════════════
-
-if st.session_state.page == "login":
-
-    col_l, col_c, col_r = st.columns([1, 1.2, 1])
-    with col_c:
-        st.markdown("""
-        <div style="height:40px"></div>
-        <div style="text-align:center;margin-bottom:0.5rem;font-size:3rem;">🚀</div>
-        <div class="login-logo">AI Resume Analyzer Pro</div>
-        <div class="login-title">Your Career,<br/>Supercharged by AI</div>
-        <div class="login-sub">Get your resume scored, matched to jobs,<br/>and interview-ready in under 60 seconds.</div>
-        """, unsafe_allow_html=True)
-
-        st.markdown("---")
-
-        # ── Step 1: Enter email ───────────────────────────
-        if not st.session_state.otp_sent:
-            st.markdown("##### 📧 Sign in with Email OTP")
-            st.markdown("<div style='height:6px'></div>", unsafe_allow_html=True)
-            with st.form("email_form", clear_on_submit=False):
-                email_input = st.text_input(
-                    "Email Address", placeholder="you@example.com",
-                    label_visibility="collapsed"
-                )
-                submitted = st.form_submit_button("📨 Send OTP →", use_container_width=True)
-            st.markdown('<div class="enter-hint">⌨️ Press Enter or click the button</div>', unsafe_allow_html=True)
-
-            if submitted:
-                _e = email_input.strip().lower()
-                if _e and "@" in _e and "." in _e:
-                    with st.spinner("Sending OTP to your inbox..."):
-                        otp = str(random.randint(100000, 999999))
-                        if send_otp_email(_e, otp):
-                            st.session_state.otp_sent  = True
-                            st.session_state.otp_code  = otp
-                            st.session_state.otp_email = _e
-                            st.rerun()
-                        else:
-                            st.error("❌ Failed to send OTP. Try again.")
-                else:
-                    st.error("❌ Enter a valid email address.")
-
-        # ── Step 2: Enter OTP ─────────────────────────────
-        else:
-            st.markdown(f"""
-            <div class="otp-box">
-                <p>OTP sent to <strong>{st.session_state.otp_email}</strong></p>
-                <p style="margin-top:0.3rem;font-size:0.78rem;">📧 Check your inbox &amp; spam folder</p>
-            </div>
-            """, unsafe_allow_html=True)
-
-            st.markdown('<div class="enter-hint">⌨️ Enter OTP and press Enter</div>', unsafe_allow_html=True)
-            with st.form("otp_form", clear_on_submit=False):
-                otp_input = st.text_input(
-                    "Enter 6-digit OTP", placeholder="e.g. 482910",
-                    max_chars=6, label_visibility="collapsed"
-                )
-                col_v, col_rs = st.columns(2)
-                with col_v:
-                    verify = st.form_submit_button("✅ Verify & Login", use_container_width=True)
-                with col_rs:
-                    resend = st.form_submit_button("🔄 Resend OTP", use_container_width=True)
-
-            if verify:
-                if otp_input.strip() == st.session_state.otp_code:
-                    st.session_state.otp_sent = False
-                    st.session_state.otp_code = ""
-                    _email_id = st.session_state.otp_email
-                    # Check Firebase — does this user already have a profile?
-                    _saved = get_user(_email_id) or {}
-                    _has_profile = bool(
-                        _saved.get("name") and
-                        _saved.get("education") and
-                        _saved.get("job_target")
-                    )
-                    if _has_profile:
-                        # ✅ Returning user — load profile, skip details page, go straight to app
-                        st.session_state.user = {
-                            "email":      _email_id,
-                            "name":       _saved["name"],
-                            "education":  _saved["education"],
-                            "job_target": _saved["job_target"],
-                            "purpose":    _saved.get("purpose", ""),
-                        }
-                        st.session_state.bot_nickname = _saved.get("bot_nickname", "Aria")
-                        st.session_state.language     = _saved.get("language", "English")
-                        # Save session token to Firebase + localStorage
-                        _tok = _make_token(_email_id)
-                        save_session_token(_email_id, _tok)
-                        st.session_state.session_token = _tok
-                        st.query_params["s"] = _tok
-                        st.components.v1.html(f"""
-                        <script>
-                            localStorage.setItem("resume_analyzer_token", "{_tok}");
-                        </script>
-                        """, height=0)
-                        st.session_state.page = "app"
-                    else:
-                        # 🆕 New user — go fill profile (first time only)
-                        st.session_state.page = "profile"
-                    st.rerun()
-                else:
-                    st.error("❌ Wrong OTP. Try again.")
-
-            if resend:
-                otp = str(random.randint(100000, 999999))
-                if send_otp_email(st.session_state.otp_email, otp):
-                    st.session_state.otp_code = otp
-                    st.success("✅ New OTP sent!")
-                else:
-                    st.error("❌ Could not resend. Try again.")
-
-            if st.button("← Use different email", key="change_email_2"):
-                st.session_state.otp_sent  = False
-                st.session_state.otp_code  = ""
-                st.session_state.otp_email = ""
-                st.rerun()
-
-        st.markdown("""
-        <div style="text-align:center;margin-top:2rem;color:#2a3040;font-size:0.8rem;">
-            🔒 Secure login · No password needed · Free to use
-        </div>
-        """, unsafe_allow_html=True)
-    st.stop()
-
-
-# ══════════════════════════════════════════════════════════
-# PAGE: PROFILE
-# ══════════════════════════════════════════════════════════
-
-if st.session_state.page == "profile":
-    # Always shown after OTP — blank form every time
-    _email = st.session_state.get("otp_email", "")
-
-    col1, col2, col3 = st.columns([1, 1.5, 1])
-    with col2:
-        st.markdown("""
-        <div style="height:30px"></div>
-        <div style="text-align:center;font-size:3rem;margin-bottom:0.5rem;">👤</div>
-        <div class="profile-title">Tell us about yourself</div>
-        <div class="profile-sub">We only ask this once per login session.</div>
-        <div style="height:10px"></div>
-        <div style="text-align:center"><span class="step-badge">Step 2 of 2 — Your Details</span></div>
-        <div style="height:16px"></div>
-        """, unsafe_allow_html=True)
-
-        st.markdown(f"**✅ Logged in as:** `{_email}`")
-        st.markdown("---")
-
-        # ── Step-by-step field entry (Enter moves to next) ──
-        # Each field shown one at a time using session state steps
-        step = st.session_state.get("profile_step", 1)
-
-        purpose_options = ["Campus Placement","Internship","Full-time Job","Career Switch","Higher Studies","Freelance / Gig Work"]
-
-        # Progress bar
-        progress = step / 4
-        st.markdown(f"""
-        <div style="background:rgba(255,255,255,0.05);border-radius:8px;height:6px;margin-bottom:1.2rem;">
-            <div style="background:linear-gradient(90deg,#00d4ff,#7b2ff7);height:6px;border-radius:8px;width:{int(progress*100)}%;transition:width 0.4s;"></div>
-        </div>
-        <div style="text-align:right;font-size:0.75rem;color:#5a6478;margin-top:-0.8rem;margin-bottom:1rem;">Step {step} of 4</div>
-        """, unsafe_allow_html=True)
-
-        # ── Field 1: Name ──
-        if step == 1:
-            with st.form("form_name", clear_on_submit=False):
-                st.markdown("**👤 What's your full name?**")
-                name_val = st.text_input("Full Name", placeholder="e.g. Priya Sharma",
-                                          label_visibility="collapsed", key="pf_name_2")
-                go = st.form_submit_button("Continue →", use_container_width=True)
-            if go:
-                if name_val.strip():
-                    st.session_state["profile_step"] = 2
-                    st.session_state["pf_name_val"]  = name_val.strip()
-                    st.rerun()
-                else:
-                    st.error("❌ Please enter your name.")
-
-        # ── Field 2: Education ──
-        elif step == 2:
-            with st.form("form_edu", clear_on_submit=False):
-                st.markdown(f"**Hi {st.session_state.get('pf_name_val','there')}! 🎓 What's your education?**")
-                edu_val = st.text_input("Education", placeholder="e.g. B.Tech Computer Science",
-                                         label_visibility="collapsed", key="pf_edu_2")
-                go = st.form_submit_button("Continue →", use_container_width=True)
-            if go:
-                if edu_val.strip():
-                    st.session_state["profile_step"] = 3
-                    st.session_state["pf_edu_val"]   = edu_val.strip()
-                    st.rerun()
-                else:
-                    st.error("❌ Please enter your education.")
-
-        # ── Field 3: Job Target ──
-        elif step == 3:
-            with st.form("form_job", clear_on_submit=False):
-                st.markdown("**🎯 What's your target job role?**")
-                job_val = st.text_input("Job Role", placeholder="e.g. Data Scientist, SDE, Product Manager",
-                                         label_visibility="collapsed", key="pf_job_2")
-                go = st.form_submit_button("Continue →", use_container_width=True)
-            if go:
+                step_go = st.form_submit_button("Continue →", use_container_width=True)
+            if step_go:
                 if job_val.strip():
                     st.session_state["profile_step"] = 4
                     st.session_state["pf_job_val"]   = job_val.strip()
@@ -1988,12 +1633,9 @@ Resume:
 
 Job Description:
 {jd_text}"""
-                    resp = client.chat.completions.create(
-                        model="llama-3.3-70b-versatile",
-                        messages=[{"role": "user", "content": prompt}],
-                        temperature=0.1
+                    st.session_state['jd_result'] = chat_complete(
+                        [{"role": "user", "content": prompt}], temperature=0.1
                     )
-                    st.session_state['jd_result'] = resp.choices[0].message.content
             else:
                 st.error("Please paste a job description!")
 
@@ -2399,12 +2041,7 @@ with tab7:
                 for m in st.session_state.chat_history[-8:]:
                     messages.append({"role": m["role"], "content": m["content"]})
                 messages.append({"role": "user", "content": to_send})
-                resp = client.chat.completions.create(
-                    model="llama-3.3-70b-versatile",
-                    messages=messages,
-                    temperature=0.6, max_tokens=400
-                )
-                reply = resp.choices[0].message.content.strip()
+                reply = chat_complete(messages, temperature=0.6, max_tokens=1500)
             except Exception as e:
                 reply = f"Sorry, something went wrong. Please try again. ({str(e)[:60]})"
         st.session_state.chat_history.append({"role": "user", "content": to_send})
