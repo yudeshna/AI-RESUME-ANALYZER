@@ -59,100 +59,100 @@ def _chat(prompt, temperature=0.2):
     return chat_complete([{"role": "user", "content": prompt}], temperature=temperature)
 
 
+
 def analyze_resume(resume_text):
-    prompt = f"""You are a senior HR director and ATS expert with 20+ years of experience evaluating resumes at top tech companies like Google, Amazon, and Microsoft.
+    prompt = f"""
+You are a careful resume evaluator helping students, fresh graduates,
+and experienced candidates improve their resumes.
 
-Analyze this resume using the EXACT scoring rubric below. Be strict, precise and consistent.
+Evaluate ONLY information explicitly supported by the resume.
+Never invent skills, experience, achievements, metrics, or qualifications.
+Do not penalize freshers for having no work experience.
 
-=== SCORING RUBRIC (Total: 100 points) ===
+SCORING RUBRIC (TOTAL 100):
 
-1. CONTACT & PROFESSIONAL INFO (5 pts)
-   - Has email, phone, LinkedIn/GitHub, location → Full 5 pts
-   - Missing 1-2 items → 3 pts
-   - Missing most → 1 pt
+1. CONTACT INFORMATION (5)
+- Email, phone, professional links and location where appropriate.
 
-2. PROFESSIONAL SUMMARY / OBJECTIVE (10 pts)
-   - Strong, tailored summary with keywords → 10 pts
-   - Generic summary → 5 pts
-   - Missing → 0 pts
+2. PROFESSIONAL SUMMARY (5)
+- Clear, relevant and specific summary.
+- Do not require a summary if the candidate is a fresher.
 
-3. WORK EXPERIENCE (30 pts)
-   - 3+ relevant jobs with quantified achievements (numbers, %) → 30 pts
-   - 2 jobs with some metrics → 20 pts
-   - 1 job or vague descriptions → 10 pts
-   - No experience → 0 pts
+3. TECHNICAL AND PROFESSIONAL SKILLS (20)
+- Relevant skills, clear organization and evidence of use.
+- Do not award marks merely for listing many unrelated skills.
 
-4. SKILLS SECTION (20 pts)
-   - 10+ relevant technical skills listed clearly → 20 pts
-   - 5-9 skills → 12 pts
-   - 1-4 skills → 6 pts
-   - No skills section → 0 pts
+4. EDUCATION (15)
+- Degree, institution, graduation details and relevant academic
+  achievements where provided.
 
-5. EDUCATION (10 pts)
-   - Degree with GPA/achievements from known institution → 10 pts
-   - Degree without details → 7 pts
-   - Certifications only → 5 pts
+5. PROJECTS AND PORTFOLIO (30)
+- Project relevance, problem solved, candidate contribution,
+  technology used, results and portfolio links.
+- Give freshers meaningful credit for good academic or personal projects.
 
-6. PROJECTS / PORTFOLIO (15 pts)
-   - 3+ projects with tech stack, impact, GitHub links → 15 pts
-   - 1-2 projects with some detail → 8 pts
-   - Projects listed but no detail → 3 pts
-   - No projects → 0 pts
+6. CERTIFICATIONS AND ACHIEVEMENTS (5)
+- Relevant and verifiable details stated in the resume.
 
-7. CERTIFICATIONS & ACHIEVEMENTS (5 pts)
-   - 2+ relevant certifications or awards → 5 pts
-   - 1 certification → 3 pts
-   - None → 0 pts
+7. FORMATTING AND READABILITY (10)
+- Clear headings, consistent structure, readable content.
+- Do not claim to inspect visual formatting if only extracted text is available.
 
-8. RESUME FORMATTING & ATS COMPATIBILITY (5 pts)
-   - Clean structure, consistent formatting, no tables/images → 5 pts
-   - Minor issues → 3 pts
-   - Poor formatting → 1 pt
+8. PRACTICAL EVIDENCE AND IMPACT (10)
+- Specific contributions, demonstrated application of skills,
+  measurable outcomes where genuinely provided.
+- Do not invent numbers or demand work experience.
 
-=== RESPOND IN EXACTLY THIS FORMAT ===
+The sum of all eight category scores MUST equal SCORE.
+Use integer scores within each category's maximum.
 
-SCORE: [total number 0-100, calculated from rubric above]
+OUTPUT EXACTLY IN THIS FORMAT:
+
+SCORE: [0-100]
 
 SCORE_BREAKDOWN:
 - Contact & Info: [X]/5
-- Summary: [X]/10
-- Experience: [X]/30
+- Summary: [X]/5
 - Skills: [X]/20
-- Education: [X]/10
-- Projects: [X]/15
+- Education: [X]/15
+- Projects: [X]/30
 - Certifications: [X]/5
-- Formatting: [X]/5
+- Formatting: [X]/10
+- Practical Evidence: [X]/10
 
 STRENGTHS:
-- [specific strength with evidence from resume]
-- [specific strength with evidence from resume]
-- [specific strength with evidence from resume]
+- [Specific strength supported by resume]
+- [Specific strength supported by resume]
+- [Specific strength supported by resume]
 
 WEAKNESSES:
-- [specific weakness with evidence from resume]
-- [specific weakness with evidence from resume]
-- [specific weakness with evidence from resume]
+- [Specific weakness supported by resume]
+- [Specific weakness supported by resume]
+- [Specific weakness supported by resume]
 
 SUGGESTIONS:
-- [actionable suggestion to improve score]
-- [actionable suggestion to improve score]
-- [actionable suggestion to improve score]
-- [actionable suggestion to improve score]
+- [Most important actionable improvement]
+- [Second improvement]
+- [Third improvement]
 
 ATS_KEYWORDS_FOUND:
-- [keyword 1], [keyword 2], [keyword 3], [keyword 4], [keyword 5]
+- [Relevant skills or terms actually present in resume]
 
 ATS_KEYWORDS_MISSING:
-- [keyword 1], [keyword 2], [keyword 3]
+- Not assessed: a target job description was not provided.
 
 SUMMARY:
-[Write 3 sentences: overall candidate quality, top strength, most critical improvement needed]
+[Exactly 3 short sentences. Explain overall resume quality,
+strongest point, and most important improvement.]
 
-Resume Text:
+Keep every point concise and easy to understand.
+Avoid long paragraphs and generic advice.
+Do not claim that this score guarantees ATS selection.
+
+RESUME TEXT:
 {resume_text}
 """
     return _chat(prompt, temperature=0.1)
-
 
 def generate_interview_questions(skills, job_title, difficulty="Entry Level"):
     skills_str = ", ".join(skills[:15]) if skills else "general"
